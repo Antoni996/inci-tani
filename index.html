@@ -11,6 +11,7 @@
   <style>
     * { box-sizing: border-box; }
     body {
+      zoom: 2.5;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 16px;
       padding: 16px 16px 96px;
@@ -336,9 +337,13 @@
       border: 1px solid #cbd5e1;
       border-radius: 8px;
       margin-bottom: 18px;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .tabel-card.sedang-cari {
+      border: 2px solid #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18), 0 8px 20px rgba(37, 99, 235, 0.12);
     }
 
-    /* Satu blok sticky gabungan: Tab Kategori (Obat, Pupuk, + Tambah) + Header Kolom */
     .sticky-header-tabel {
       position: sticky;
       top: 0;
@@ -360,11 +365,14 @@
       border-radius: 8px 8px 0 0;
       -webkit-overflow-scrolling: touch;
     }
-    .tabel-card:not(.tampil-pupuk) .tab-bar {
+    .tabel-card.mode-kat-obat .tab-bar {
       border-bottom: 2px solid #93c5fd;
     }
-    .tabel-card.tampil-pupuk .tab-bar {
+    .tabel-card.mode-kat-pupuk .tab-bar {
       border-bottom: 2px solid #94a3b8;
+    }
+    .tabel-card.mode-kat-lainnya .tab-bar {
+      border-bottom: 2px solid #86efac;
     }
 
     .tab-btn {
@@ -387,7 +395,7 @@
       color: #0f172a;
     }
 
-    .tabel-card:not(.tampil-pupuk) .tab-btn.aktif {
+    .tabel-card.mode-kat-obat .tab-btn.aktif {
       background: #dbeafe;
       color: #1e3a8a;
       border: 2px solid #93c5fd;
@@ -397,11 +405,21 @@
       font-weight: 700;
       z-index: 3;
     }
-    .tabel-card.tampil-pupuk .tab-btn.aktif {
+    .tabel-card.mode-kat-pupuk .tab-btn.aktif {
       background: #e2e8f0;
       color: #1e293b;
       border: 2px solid #94a3b8;
       border-bottom: 2px solid #e2e8f0;
+      padding: 10px 20px;
+      font-size: 17px;
+      font-weight: 700;
+      z-index: 3;
+    }
+    .tabel-card.mode-kat-lainnya .tab-btn.aktif {
+      background: #dcfce7;
+      color: #166534;
+      border: 2px solid #86efac;
+      border-bottom: 2px solid #dcfce7;
       padding: 10px 20px;
       font-size: 17px;
       font-weight: 700;
@@ -467,6 +485,11 @@
       color: #1e293b;
       border-color: #94a3b8;
     }
+    #tabel-header.mode-kat-lainnya th {
+      background: #dcfce7;
+      color: #166534;
+      border-color: #86efac;
+    }
 
     tr.pemisah-huruf td {
       background: #f1f5f9 !important;
@@ -484,6 +507,11 @@
       background: #eff6ff !important;
       color: #1e3a8a !important;
       border-bottom-color: #93c5fd;
+    }
+    #tabel-utama.mode-kat-lainnya tr.pemisah-huruf td {
+      background: #f0fdf4 !important;
+      color: #166534 !important;
+      border-bottom-color: #86efac;
     }
 
     #tabel-utama.mode-kat-obat #tabel-barang tr.baris-klik:nth-child(odd) td {
@@ -504,6 +532,15 @@
       color: #334155;
     }
 
+    #tabel-utama.mode-kat-lainnya #tabel-barang tr.baris-klik:nth-child(odd) td {
+      background: #ffffff;
+      color: #0f172a;
+    }
+    #tabel-utama.mode-kat-lainnya #tabel-barang tr.baris-klik:nth-child(even) td {
+      background: #f0fdf4;
+      color: #166534;
+    }
+
     tr.baris-klik { cursor: pointer; }
     #tabel-utama.mode-kat-obat tr.baris-klik:hover td {
       background: #dbeafe !important;
@@ -511,6 +548,10 @@
     }
     #tabel-utama.mode-kat-pupuk tr.baris-klik:hover td {
       background: #cbd5e1 !important;
+      color: #0f172a !important;
+    }
+    #tabel-utama.mode-kat-lainnya tr.baris-klik:hover td {
+      background: #dcfce7 !important;
       color: #0f172a !important;
     }
 
@@ -532,9 +573,36 @@
       border-top: 1px solid #cbd5e1;
       pointer-events: none;
     }
-    .bottom-sticky-bar {
+    .bottom-sticky-inner {
       max-width: 1100px;
       margin: 0 auto;
+      position: relative;
+      pointer-events: auto;
+    }
+    .search-bubble-popup {
+      display: none;
+      position: absolute;
+      left: 4px;
+      bottom: calc(100% + 6px);
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #2563eb;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
+      white-space: nowrap;
+      max-width: calc(100vw - 32px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      z-index: 35;
+    }
+    .search-bubble-popup.aktif {
+      display: inline-block;
+    }
+    .bottom-sticky-bar {
       display: flex;
       gap: 10px;
       align-items: center;
@@ -543,7 +611,6 @@
       border: 1px solid #cbd5e1;
       border-radius: 10px;
       box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
-      pointer-events: auto;
     }
     #cari {
       flex: 1 1 auto;
@@ -583,8 +650,9 @@
         padding: 7px 12px;
         font-size: 13px;
       }
-      .tabel-card:not(.tampil-pupuk) .tab-btn.aktif,
-      .tabel-card.tampil-pupuk .tab-btn.aktif {
+      .tabel-card.mode-kat-obat .tab-btn.aktif,
+      .tabel-card.mode-kat-pupuk .tab-btn.aktif,
+      .tabel-card.mode-kat-lainnya .tab-btn.aktif {
         padding: 9px 16px;
         font-size: 16px;
       }
@@ -1002,9 +1070,9 @@
         <div class="header-teks-blok">
           <div class="judul-row">
             <h1 class="judul-utama">Inci Tani</h1>
-            <span class="badge-kategori-header">Obat &amp; Pupuk</span>
+            <span class="badge-kategori-header">Obat, Pupuk &amp; Lainnya</span>
           </div>
-          <p class="subjudul-utama">Catatan Harga Obat dan Pupuk</p>
+          <p class="subjudul-utama">Catatan Harga Obat, Pupuk dan Barang Lainnya</p>
         </div>
       </div>
 
@@ -1042,7 +1110,7 @@
     </div>
 
     <!-- Kartu Tabel dengan Header Sticky (Tab Kategori + Header Kolom Sejajar 1 Tabel) -->
-    <div id="kartu-tabel-utama" class="tabel-card">
+    <div id="kartu-tabel-utama" class="tabel-card mode-kat-obat">
       <div id="sticky-header-tabel" class="sticky-header-tabel mode-kat-obat">
         <div id="tab-kategori" class="tab-bar" role="tablist" aria-label="Kategori Barang"></div>
         <div id="header-kolom-scroll" class="header-kolom-scroll">
@@ -1065,37 +1133,40 @@
 
     <!-- Search Bar & Filter Huruf A-Z Tetap Menempel di Bagian Bawah -->
     <div class="bottom-sticky-wrap">
-      <div class="bottom-sticky-bar">
-        <input type="text" id="cari" placeholder="Cari nama..." oninput="tampilkanBarang()" onkeyup="tampilkanBarang()">
-        <select id="filter-huruf" onchange="tampilkanBarang()" aria-label="Filter huruf awal">
-          <option value="">Huruf: Semua</option>
-          <option value="A">A</option>
-          <option value="B">B</option>
-          <option value="C">C</option>
-          <option value="D">D</option>
-          <option value="E">E</option>
-          <option value="F">F</option>
-          <option value="G">G</option>
-          <option value="H">H</option>
-          <option value="I">I</option>
-          <option value="J">J</option>
-          <option value="K">K</option>
-          <option value="L">L</option>
-          <option value="M">M</option>
-          <option value="N">N</option>
-          <option value="O">O</option>
-          <option value="P">P</option>
-          <option value="Q">Q</option>
-          <option value="R">R</option>
-          <option value="S">S</option>
-          <option value="T">T</option>
-          <option value="U">U</option>
-          <option value="V">V</option>
-          <option value="W">W</option>
-          <option value="X">X</option>
-          <option value="Y">Y</option>
-          <option value="Z">Z</option>
-        </select>
+      <div class="bottom-sticky-inner">
+        <div id="search-bubble-popup" class="search-bubble-popup" role="status" aria-live="polite"></div>
+        <div class="bottom-sticky-bar">
+          <input type="text" id="cari" placeholder="Cari nama..." oninput="tampilkanBarang()" onkeyup="tampilkanBarang()">
+          <select id="filter-huruf" onchange="tampilkanBarang()" aria-label="Filter huruf awal">
+            <option value="">Huruf: Semua</option>
+            <option value="A">A</option>
+            <option value="B">B</option>
+            <option value="C">C</option>
+            <option value="D">D</option>
+            <option value="E">E</option>
+            <option value="F">F</option>
+            <option value="G">G</option>
+            <option value="H">H</option>
+            <option value="I">I</option>
+            <option value="J">J</option>
+            <option value="K">K</option>
+            <option value="L">L</option>
+            <option value="M">M</option>
+            <option value="N">N</option>
+            <option value="O">O</option>
+            <option value="P">P</option>
+            <option value="Q">Q</option>
+            <option value="R">R</option>
+            <option value="S">S</option>
+            <option value="T">T</option>
+            <option value="U">U</option>
+            <option value="V">V</option>
+            <option value="W">W</option>
+            <option value="X">X</option>
+            <option value="Y">Y</option>
+            <option value="Z">Z</option>
+          </select>
+        </div>
       </div>
     </div>
   </div>
@@ -1131,7 +1202,7 @@
         <div class="detail-list" id="detail-info-utama"></div>
       </div>
 
-      <div class="detail-section-box">
+      <div class="detail-section-box" id="detail-section-toko">
         <div class="detail-section-title">Harga di Tiap Toko</div>
         <div class="detail-list" id="detail-harga-toko"></div>
       </div>
@@ -1169,7 +1240,7 @@
               <input type="text" id="nama" placeholder="Contoh: Arjuna">
             </div>
 
-            <div class="form-field">
+            <div class="form-field" id="wadah-ukuran-field">
               <label id="label-ukuran-modal" for="ukuran-obat-angka">Ukuran</label>
               <div id="wadah-ukuran-obat" class="ukuran-satuan-grid">
                 <input type="text" id="ukuran-obat-angka" inputmode="numeric" pattern="[0-9]*" placeholder="Contoh: 250" oninput="bersihkanInputAngkaUkuran(this)">
@@ -1190,6 +1261,7 @@
               <select id="kategori" onchange="sinkronkanFormKategori()">
                 <option value="Obat">Obat</option>
                 <option value="Pupuk">Pupuk</option>
+                <option value="Lainnya">Lainnya</option>
               </select>
             </div>
 
@@ -1200,7 +1272,7 @@
           </div>
         </div>
 
-        <div class="modal-section-box">
+        <div class="modal-section-box" id="wadah-section-toko-modal">
           <div class="modal-section-title">Harga di Tiap Toko</div>
           <div id="input-harga-toko" class="toko-inputs"></div>
         </div>

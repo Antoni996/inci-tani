@@ -1,4 +1,4 @@
-const KATEGORI_STATIS = ["Obat", "Pupuk"];
+const KATEGORI_STATIS = ["Obat", "Pupuk", "Lainnya"];
 const TOKO_DEFAULT = ["Toko A", "Toko B"];
 const STORAGE_KEY_CLOUD = "inci_tani_cloud_config_v1";
 const STORAGE_KEY_SESSION = "inci_tani_auth_session_v1";
@@ -25,6 +25,12 @@ let sesiAuth = null;
 let resolverModalPesan = null;
 let timerCountdownAlert = null;
 let timerSinkronOtomatis = null;
+
+function normalisasiKategori(nilai) {
+  if (nilai === "Pupuk") return "Pupuk";
+  if (nilai === "Lainnya") return "Lainnya";
+  return "Obat";
+}
 
 function fokusKeAtasHalaman() {
   window.scrollTo({ top: 0, left: 0, behavior: "instant" });
@@ -479,6 +485,10 @@ function pisahkanUkuranDanSatuan(ukuranTersimpan, kategori = "Obat", satuanTersi
   const raw = String(ukuranTersimpan || "").trim();
   const satRaw = String(satuanTersimpan || "").trim().toLowerCase();
 
+  if (kategori === "Lainnya") {
+    return { angka: "", satuan: "-" };
+  }
+
   if (kategori === "Pupuk") {
     const satuanDipakai = "sack";
     if (!raw || raw === "-") {
@@ -518,29 +528,35 @@ function pisahkanUkuranDanSatuan(ukuranTersimpan, kategori = "Obat", satuanTersi
 }
 
 function susunUkuranGabungan(nilaiUkuran, kategori = "Obat", satuan = "") {
-  const { angka, satuan: satTerurai } = pisahkanUkuranDanSatuan(nilaiUkuran, kategori, satuan);
+  const kat = normalisasiKategori(kategori);
+  if (kat === "Lainnya") return "-";
+  const { angka, satuan: satTerurai } = pisahkanUkuranDanSatuan(nilaiUkuran, kat, satuan);
   const angkaBersih = String(angka || "").trim();
   if (!angkaBersih || angkaBersih === "-") return "-";
-  const satuanDipakai = kategori === "Pupuk" ? "sack" : (satTerurai || "ml");
+  const satuanDipakai = kat === "Pupuk" ? "sack" : (satTerurai || "ml");
   return `${angkaBersih} ${satuanDipakai}`;
 }
 
 function normalisasiBarisBarangCloud(row) {
-  const kat = row.kategori === "Pupuk" ? "Pupuk" : "Obat";
+  const kat = normalisasiKategori(row.kategori);
   const rawSatuan = row.satuan_ukuran ?? row.satuanUkuran ?? null;
-  const satuanUkuran = kat === "Pupuk"
-    ? "sack"
-    : (["ml", "gram", "kg"].includes(String(rawSatuan || "").toLowerCase())
-      ? String(rawSatuan).toLowerCase()
-      : pisahkanUkuranDanSatuan(row.ukuran, "Obat", rawSatuan).satuan);
+  const satuanUkuran = kat === "Lainnya"
+    ? "-"
+    : kat === "Pupuk"
+      ? "sack"
+      : (["ml", "gram", "kg"].includes(String(rawSatuan || "").toLowerCase())
+        ? String(rawSatuan).toLowerCase()
+        : pisahkanUkuranDanSatuan(row.ukuran, "Obat", rawSatuan).satuan);
+
+  const hargaJualRaw = Number(row.harga_jual ?? row.hargaJual ?? 0);
 
   return {
     id: row.id,
     nama: row.nama || "",
     kategori: kat,
-    ukuran: susunUkuranGabungan(row.ukuran, kat, satuanUkuran),
+    ukuran: kat === "Lainnya" ? "-" : susunUkuranGabungan(row.ukuran, kat, satuanUkuran),
     satuanUkuran,
-    hargaJual: kat === "Obat" ? 0 : Number(row.harga_jual ?? row.hargaJual ?? 0),
+    hargaJual: kat === "Obat" ? 0 : hargaJualRaw,
     hargaToko: row.harga_toko || row.hargaToko || {},
     dibuatPada: row.dibuat_pada || row.dibuatPada || null,
     dieditPada: row.diedit_pada || row.dieditPada || null,
@@ -551,26 +567,31 @@ function normalisasiBarisBarangCloud(row) {
 }
 
 function susunPayloadBarangCloud(data) {
+  const kat = normalisasiKategori(data.kategori);
   const hargaTokoClean = {};
   const rawHt = data.hargaToko || {};
   Object.keys(rawHt).forEach(k => {
     hargaTokoClean[String(k)] = Number(rawHt[k] || 0);
   });
 
-  const isPupuk = data.kategori === "Pupuk";
-  const satuanSimpan = isPupuk
-    ? "sack"
-    : (["ml", "gram", "kg"].includes(String(data.satuanUkuran || "").toLowerCase())
-      ? String(data.satuanUkuran).toLowerCase()
-      : "ml");
+  const isPupuk = kat === "Pupuk";
+  const isLainnya = kat === "Lainnya";
+  const punyaHargaJual = isPupuk || isLainnya;
+  const satuanSimpan = isLainnya
+    ? "-"
+    : isPupuk
+      ? "sack"
+      : (["ml", "gram", "kg"].includes(String(data.satuanUkuran || "").toLowerCase())
+        ? String(data.satuanUkuran).toLowerCase()
+        : "ml");
 
   return {
     nama: data.nama,
-    kategori: data.kategori,
-    ukuran: susunUkuranGabungan(data.ukuran, data.kategori, satuanSimpan),
+    kategori: kat,
+    ukuran: isLainnya ? "-" : susunUkuranGabungan(data.ukuran, kat, satuanSimpan),
     satuan_ukuran: satuanSimpan,
-    harga_jual: isPupuk ? Number(data.hargaJual || 0) : 0,
-    harga_toko: hargaTokoClean,
+    harga_jual: punyaHargaJual ? Number(data.hargaJual || 0) : 0,
+    harga_toko: isLainnya ? {} : hargaTokoClean,
     dibuat_pada: data.dibuatPada || new Date().toISOString(),
     diedit_pada: data.dieditPada || null,
     riwayat_edit: Array.isArray(data.riwayatEdit) ? data.riwayatEdit : []
@@ -660,13 +681,18 @@ function lepasFokusAktif() {
 }
 
 function ambilLabelNamaKategori(kat = kategoriAktif) {
-  return kat === "Pupuk" ? "Nama Pupuk" : "Nama Obat";
+  const k = normalisasiKategori(kat);
+  if (k === "Pupuk") return "Nama Pupuk";
+  if (k === "Lainnya") return "Nama Barang";
+  return "Nama Obat";
 }
 
 function sinkronkanFormKategori() {
   const selectKat = document.getElementById("kategori");
-  const kat = selectKat ? selectKat.value : kategoriAktif;
+  const kat = normalisasiKategori(selectKat ? selectKat.value : kategoriAktif);
   const isPupuk = kat === "Pupuk";
+  const isLainnya = kat === "Lainnya";
+  const punyaHargaJual = isPupuk || isLainnya;
 
   const labelNamaModal = document.getElementById("label-nama-modal");
   const inputNama = document.getElementById("nama");
@@ -674,9 +700,14 @@ function sinkronkanFormKategori() {
     labelNamaModal.textContent = ambilLabelNamaKategori(kat);
   }
   if (inputNama) {
-    inputNama.placeholder = isPupuk ? "Contoh: Urea" : "Contoh: Arjuna";
+    inputNama.placeholder = isPupuk
+      ? "Contoh: Urea"
+      : isLainnya
+        ? "Contoh: Tali Rafia"
+        : "Contoh: Arjuna";
   }
 
+  const wadahUkuranField = document.getElementById("wadah-ukuran-field");
   const wadahObat = document.getElementById("wadah-ukuran-obat");
   const inputObatAngka = document.getElementById("ukuran-obat-angka");
   const selectSatuanObat = document.getElementById("satuan-ukuran-obat");
@@ -687,46 +718,69 @@ function sinkronkanFormKategori() {
   const wadahHargaJual = document.getElementById("wadah-harga-jual");
   const inputHargaJual = document.getElementById("hargaJual");
 
+  const wadahSectionToko = document.getElementById("wadah-section-toko-modal");
+
   const modalJudulInfo = document.getElementById("modal-judul-info");
   if (modalJudulInfo) {
-    modalJudulInfo.textContent = isPupuk ? "Informasi Pupuk & Harga Jual" : "Informasi Obat";
+    modalJudulInfo.textContent = isPupuk
+      ? "Informasi Pupuk & Harga Jual"
+      : isLainnya
+        ? "Informasi Barang & Harga Jual"
+        : "Informasi Obat";
   }
 
-  if (isPupuk) {
-    if (wadahObat) wadahObat.style.display = "none";
+  if (isLainnya) {
+    if (wadahUkuranField) wadahUkuranField.style.display = "none";
     if (inputObatAngka) inputObatAngka.disabled = true;
     if (selectSatuanObat) selectSatuanObat.disabled = true;
-
-    if (wadahPupuk) wadahPupuk.style.display = "grid";
-    if (inputPupukAngka) {
-      inputPupukAngka.disabled = false;
-      if (!inputPupukAngka.value && inputObatAngka && inputObatAngka.value) {
-        inputPupukAngka.value = inputObatAngka.value;
-      }
-    }
+    if (inputPupukAngka) inputPupukAngka.disabled = true;
 
     if (wadahHargaJual) wadahHargaJual.style.display = "block";
     if (inputHargaJual) inputHargaJual.disabled = false;
-  } else {
-    if (wadahPupuk) wadahPupuk.style.display = "none";
-    if (inputPupukAngka) inputPupukAngka.disabled = true;
 
-    if (wadahObat) wadahObat.style.display = "grid";
-    if (inputObatAngka) {
-      inputObatAngka.disabled = false;
-      if (!inputObatAngka.value && inputPupukAngka && inputPupukAngka.value) {
-        inputObatAngka.value = inputPupukAngka.value;
+    if (wadahSectionToko) wadahSectionToko.style.display = "none";
+  } else {
+    if (wadahUkuranField) wadahUkuranField.style.display = "block";
+    if (wadahSectionToko) wadahSectionToko.style.display = "block";
+
+    if (isPupuk) {
+      if (wadahObat) wadahObat.style.display = "none";
+      if (inputObatAngka) inputObatAngka.disabled = true;
+      if (selectSatuanObat) selectSatuanObat.disabled = true;
+
+      if (wadahPupuk) wadahPupuk.style.display = "grid";
+      if (inputPupukAngka) {
+        inputPupukAngka.disabled = false;
+        if (!inputPupukAngka.value && inputObatAngka && inputObatAngka.value) {
+          inputPupukAngka.value = inputObatAngka.value;
+        }
+      }
+    } else {
+      if (wadahPupuk) wadahPupuk.style.display = "none";
+      if (inputPupukAngka) inputPupukAngka.disabled = true;
+
+      if (wadahObat) wadahObat.style.display = "grid";
+      if (inputObatAngka) {
+        inputObatAngka.disabled = false;
+        if (!inputObatAngka.value && inputPupukAngka && inputPupukAngka.value) {
+          inputObatAngka.value = inputPupukAngka.value;
+        }
+      }
+      if (selectSatuanObat) {
+        selectSatuanObat.disabled = false;
+        if (!selectSatuanObat.value) selectSatuanObat.value = "ml";
       }
     }
-    if (selectSatuanObat) {
-      selectSatuanObat.disabled = false;
-      if (!selectSatuanObat.value) selectSatuanObat.value = "ml";
-    }
 
-    if (wadahHargaJual) wadahHargaJual.style.display = "none";
-    if (inputHargaJual) {
-      inputHargaJual.disabled = true;
-      inputHargaJual.value = "";
+    if (punyaHargaJual) {
+      if (wadahHargaJual) wadahHargaJual.style.display = "block";
+      if (inputHargaJual) inputHargaJual.disabled = false;
+    } else {
+      if (wadahHargaJual) wadahHargaJual.style.display = "none";
+      if (inputHargaJual) {
+        inputHargaJual.disabled = true;
+        inputHargaJual.value = "";
+      }
     }
   }
 }
@@ -746,18 +800,18 @@ function perbaruiModeTabelKategori() {
   const tabelUtama = document.getElementById("tabel-utama");
   const kartu = document.getElementById("kartu-tabel-utama");
   const stickyHeader = document.getElementById("sticky-header-tabel");
-  const isPupuk = kategoriAktif === "Pupuk";
-  const kelasMode = isPupuk ? "mode-kat-pupuk" : "mode-kat-obat";
+  const kat = normalisasiKategori(kategoriAktif);
+  const kelasMode = kat === "Pupuk"
+    ? "mode-kat-pupuk"
+    : kat === "Lainnya"
+      ? "mode-kat-lainnya"
+      : "mode-kat-obat";
 
-  [tabelHeader, tabelUtama, stickyHeader].forEach(el => {
+  [tabelHeader, tabelUtama, kartu, stickyHeader].forEach(el => {
     if (!el) return;
-    el.classList.remove("mode-kat-obat", "mode-kat-pupuk");
+    el.classList.remove("mode-kat-obat", "mode-kat-pupuk", "mode-kat-lainnya");
     el.classList.add(kelasMode);
   });
-
-  if (kartu) {
-    kartu.classList.toggle("tampil-pupuk", isPupuk);
-  }
 }
 
 function terapkanColgroupSejajar() {
@@ -769,15 +823,19 @@ function terapkanColgroupSejajar() {
   if (!colHeader || !colBody || !tabelHeader || !tabelUtama) return;
 
   const isMobile = window.innerWidth <= 640;
-  const isPupuk = kategoriAktif === "Pupuk";
+  const kat = normalisasiKategori(kategoriAktif);
+  const isPupuk = kat === "Pupuk";
+  const isLainnya = kat === "Lainnya";
   const lebarWadah = Math.max(280, (tableWrap && tableWrap.clientWidth) || window.innerWidth - 24);
   const jumlahToko = Math.max(1, daftarToko.length);
 
-  const bobotKolom = isPupuk
-    ? [2.3, 1.3, 1.5]
-    : [2.1, 1.25];
-
-  if (!isPupuk) {
+  let bobotKolom;
+  if (isLainnya) {
+    bobotKolom = [2.6, 1.6];
+  } else if (isPupuk) {
+    bobotKolom = [2.3, 1.3, 1.5];
+  } else {
+    bobotKolom = [2.1, 1.25];
     const bobotToko = jumlahToko >= 4 ? 1.05 : 1.25;
     daftarToko.forEach(() => bobotKolom.push(bobotToko));
   }
@@ -831,8 +889,9 @@ function buatTabKategori() {
 }
 
 function gantiTabKategori(nilaiKategori) {
-  if (kategoriAktif === nilaiKategori) return;
-  kategoriAktif = nilaiKategori;
+  const katTujuan = normalisasiKategori(nilaiKategori);
+  if (kategoriAktif === katTujuan) return;
+  kategoriAktif = katTujuan;
   perbaruiModeTabelKategori();
   buatTabKategori();
   renderHeaderTabel();
@@ -873,31 +932,36 @@ function escapeHtml(teks) {
 
 function kumpulkanDaftarPerubahan(dataLama, dataBaru) {
   const daftarPerubahan = [];
+  const katBaru = normalisasiKategori(dataBaru.kategori);
 
   if ((dataLama.nama || "").trim() !== (dataBaru.nama || "").trim()) {
     daftarPerubahan.push(`Nama dari "${dataLama.nama || "-"}" menjadi "${dataBaru.nama || "-"}"`);
   }
-  const ukLama = susunUkuranGabungan(dataLama.ukuran, dataLama.kategori, dataLama.satuanUkuran);
-  const ukBaru = susunUkuranGabungan(dataBaru.ukuran, dataBaru.kategori, dataBaru.satuanUkuran);
-  if (ukLama !== ukBaru) {
-    daftarPerubahan.push(`Ukuran dari "${ukLama}" menjadi "${ukBaru}"`);
+  if (katBaru !== "Lainnya") {
+    const ukLama = susunUkuranGabungan(dataLama.ukuran, dataLama.kategori, dataLama.satuanUkuran);
+    const ukBaru = susunUkuranGabungan(dataBaru.ukuran, katBaru, dataBaru.satuanUkuran);
+    if (ukLama !== ukBaru) {
+      daftarPerubahan.push(`Ukuran dari "${ukLama}" menjadi "${ukBaru}"`);
+    }
   }
-  if ((dataLama.kategori || "") !== (dataBaru.kategori || "")) {
-    daftarPerubahan.push(`Kategori dari "${dataLama.kategori || "-"}" menjadi "${dataBaru.kategori || "-"}"`);
+  if (normalisasiKategori(dataLama.kategori) !== katBaru) {
+    daftarPerubahan.push(`Kategori dari "${dataLama.kategori || "-"}" menjadi "${katBaru}"`);
   }
-  if (dataBaru.kategori === "Pupuk" && Number(dataLama.hargaJual || 0) !== Number(dataBaru.hargaJual || 0)) {
+  if ((katBaru === "Pupuk" || katBaru === "Lainnya") && Number(dataLama.hargaJual || 0) !== Number(dataBaru.hargaJual || 0)) {
     daftarPerubahan.push(`Harga Jual dari ${formatRupiah(dataLama.hargaJual)} menjadi ${formatRupiah(dataBaru.hargaJual)}`);
   }
 
-  const hargaTokoLama = dataLama.hargaToko || {};
-  const hargaTokoBaru = dataBaru.hargaToko || {};
-  daftarToko.forEach(t => {
-    const lama = Number(hargaTokoLama[t.id] ?? hargaTokoLama[String(t.id)] ?? 0);
-    const baru = Number(hargaTokoBaru[t.id] ?? hargaTokoBaru[String(t.id)] ?? 0);
-    if (lama !== baru) {
-      daftarPerubahan.push(`Harga ${t.nama} dari ${formatRupiah(lama)} menjadi ${formatRupiah(baru)}`);
-    }
-  });
+  if (katBaru !== "Lainnya") {
+    const hargaTokoLama = dataLama.hargaToko || {};
+    const hargaTokoBaru = dataBaru.hargaToko || {};
+    daftarToko.forEach(t => {
+      const lama = Number(hargaTokoLama[t.id] ?? hargaTokoLama[String(t.id)] ?? 0);
+      const baru = Number(hargaTokoBaru[t.id] ?? hargaTokoBaru[String(t.id)] ?? 0);
+      if (lama !== baru) {
+        daftarPerubahan.push(`Harga ${t.nama} dari ${formatRupiah(lama)} menjadi ${formatRupiah(baru)}`);
+      }
+    });
+  }
 
   return daftarPerubahan;
 }
@@ -955,20 +1019,26 @@ async function simpanBarang() {
   if (sedangMenyimpanBarang) return;
 
   const nama = document.getElementById("nama").value.trim();
-  const kategori = document.getElementById("kategori").value === "Pupuk" ? "Pupuk" : "Obat";
+  const kategori = normalisasiKategori(document.getElementById("kategori").value);
   const isPupuk = kategori === "Pupuk";
+  const isLainnya = kategori === "Lainnya";
+  const punyaHargaJual = isPupuk || isLainnya;
 
-  const satuanDipilih = isPupuk
-    ? "sack"
-    : (document.getElementById("satuan-ukuran-obat").value || "ml");
+  const satuanDipilih = isLainnya
+    ? "-"
+    : isPupuk
+      ? "sack"
+      : (document.getElementById("satuan-ukuran-obat").value || "ml");
   const inputUkuranEl = isPupuk
     ? document.getElementById("ukuran-pupuk-angka")
     : document.getElementById("ukuran-obat-angka");
-  bersihkanInputAngkaUkuran(inputUkuranEl);
-  const inputUkuranMentah = inputUkuranEl ? inputUkuranEl.value : "";
+  if (!isLainnya) {
+    bersihkanInputAngkaUkuran(inputUkuranEl);
+  }
+  const inputUkuranMentah = isLainnya ? "" : (inputUkuranEl ? inputUkuranEl.value : "");
 
-  const ukuran = susunUkuranGabungan(inputUkuranMentah, kategori, satuanDipilih);
-  const rawHargaJual = isPupuk ? ambilAngkaMurni(document.getElementById("hargaJual").value) : 0;
+  const ukuran = isLainnya ? "-" : susunUkuranGabungan(inputUkuranMentah, kategori, satuanDipilih);
+  const rawHargaJual = punyaHargaJual ? ambilAngkaMurni(document.getElementById("hargaJual").value) : 0;
   const hargaJual = isNaN(rawHargaJual) ? 0 : rawHargaJual;
 
   if (!nama) {
@@ -985,28 +1055,31 @@ async function simpanBarang() {
 
   const duplikat = semuaBarangCache.find(b => {
     if (modeEdit && String(b.id) === String(idTargetEdit)) return false;
-    const samaKategori = b.kategori === kategori;
+    const samaKategori = normalisasiKategori(b.kategori) === kategori;
     const samaNama = (b.nama || "").trim().toLowerCase() === nama.toLowerCase();
+    if (!samaKategori || !samaNama) return false;
+    if (isLainnya) return true;
     const ukuranExisting = susunUkuranGabungan(b.ukuran, b.kategori, b.satuanUkuran);
-    const samaUkuran = ukuranExisting.toLowerCase() === ukuran.toLowerCase();
-    return samaKategori && samaNama && samaUkuran;
+    return ukuranExisting.toLowerCase() === ukuran.toLowerCase();
   });
 
   if (duplikat) {
     const labelItem = ambilLabelNamaKategori(kategori);
-    await tampilkanAlert(
-      `${labelItem} "${nama}" dengan ukuran "${ukuran}" sudah ada. Gunakan ukuran yang berbeda jika ingin menambah nama yang sama.`,
-      { judul: "Data Sudah Ada", bahaya: true }
-    );
+    const pesanDuplikat = isLainnya
+      ? `${labelItem} "${nama}" sudah ada di kategori Lainnya.`
+      : `${labelItem} "${nama}" dengan ukuran "${ukuran}" sudah ada. Gunakan ukuran yang berbeda jika ingin menambah nama yang sama.`;
+    await tampilkanAlert(pesanDuplikat, { judul: "Data Sudah Ada", bahaya: true });
     return;
   }
 
   const hargaToko = {};
-  daftarToko.forEach(t => {
-    const el = document.getElementById(`toko-input-${t.id}`);
-    const angka = el ? ambilAngkaMurni(el.value) : 0;
-    hargaToko[String(t.id)] = isNaN(angka) ? 0 : angka;
-  });
+  if (!isLainnya) {
+    daftarToko.forEach(t => {
+      const el = document.getElementById(`toko-input-${t.id}`);
+      const angka = el ? ambilAngkaMurni(el.value) : 0;
+      hargaToko[String(t.id)] = isNaN(angka) ? 0 : angka;
+    });
+  }
 
   const waktuSekarang = new Date().toISOString();
   const btnSimpan = document.getElementById("btn-simpan-barang");
@@ -1014,6 +1087,8 @@ async function simpanBarang() {
   sedangMenyimpanBarang = true;
   if (btnSimpan) btnSimpan.disabled = true;
   perbaruiStatusSync("Menyimpan...");
+
+  const labelRingkas = isLainnya ? nama : `${nama} dengan ukuran ${ukuran}`;
 
   try {
     if (modeEdit) {
@@ -1078,7 +1153,7 @@ async function simpanBarang() {
         await bukaDetail(idTargetEdit);
       }
 
-      await tampilkanAlert(`Data ${nama} dengan ukuran ${ukuran} berhasil diperbarui.`, {
+      await tampilkanAlert(`Data ${labelRingkas} berhasil diperbarui.`, {
         judul: "Berhasil Diperbarui",
         teksOk: "Selesai",
         countdownDetik: 5,
@@ -1110,7 +1185,7 @@ async function simpanBarang() {
       await tampilkanBarang();
       perbaruiStatusSync("Tersinkron");
 
-      await tampilkanAlert(`Data ${nama} dengan ukuran ${ukuran} sudah disimpan.`, {
+      await tampilkanAlert(`Data ${labelRingkas} sudah disimpan.`, {
         judul: "Berhasil Disimpan",
         teksOk: "Selesai",
         countdownDetik: 5,
@@ -1136,8 +1211,9 @@ function mulaiEdit(id) {
 
   fokusKeAtasHalaman();
   idSedangDiedit = item.id;
-  const katItem = item.kategori === "Pupuk" ? "Pupuk" : "Obat";
+  const katItem = normalisasiKategori(item.kategori);
   const isPupuk = katItem === "Pupuk";
+  const isLainnya = katItem === "Lainnya";
   const terurai = pisahkanUkuranDanSatuan(item.ukuran === "-" ? "" : item.ukuran, katItem, item.satuanUkuran);
 
   document.getElementById("judul-form-barang").textContent = "Edit";
@@ -1145,7 +1221,12 @@ function mulaiEdit(id) {
   document.getElementById("nama").value = item.nama;
   document.getElementById("kategori").value = katItem;
 
-  if (isPupuk) {
+  if (isLainnya) {
+    document.getElementById("ukuran-obat-angka").value = "";
+    document.getElementById("satuan-ukuran-obat").value = "ml";
+    document.getElementById("ukuran-pupuk-angka").value = "";
+    document.getElementById("hargaJual").value = Number(item.hargaJual || 0).toLocaleString("id-ID");
+  } else if (isPupuk) {
     document.getElementById("ukuran-pupuk-angka").value = terurai.angka;
     document.getElementById("ukuran-obat-angka").value = "";
     document.getElementById("satuan-ukuran-obat").value = "ml";
@@ -1157,7 +1238,7 @@ function mulaiEdit(id) {
     document.getElementById("hargaJual").value = "";
   }
 
-  renderFormToko(item.hargaToko || {});
+  renderFormToko(isLainnya ? {} : (item.hargaToko || {}));
   sinkronkanFormKategori();
   lepasFokusAktif();
   document.getElementById("modal-barang").classList.add("aktif");
@@ -1169,14 +1250,16 @@ function renderHeaderTabel() {
   if (!header) return;
 
   const isMobile = window.innerWidth <= 640;
-  const labelNama = ambilLabelNamaKategori(kategoriAktif);
-  const isPupuk = kategoriAktif === "Pupuk";
+  const kat = normalisasiKategori(kategoriAktif);
+  const labelNama = ambilLabelNamaKategori(kat);
+  const isPupuk = kat === "Pupuk";
+  const isLainnya = kat === "Lainnya";
 
-  let thHtml = `
-    <th class="col-nama">${escapeHtml(labelNama)}</th>
-    <th class="col-ukuran">Ukuran</th>
-  `;
-  if (isPupuk) {
+  let thHtml = `<th class="col-nama">${escapeHtml(labelNama)}</th>`;
+  if (!isLainnya) {
+    thHtml += `<th class="col-ukuran">Ukuran</th>`;
+  }
+  if (isPupuk || isLainnya) {
     thHtml += `<th class="col-harga">Harga Jual <span class="header-ket-biasa">(Rp)</span></th>`;
   } else {
     daftarToko.forEach(t => {
@@ -1197,18 +1280,45 @@ function ambilHurufKelompok(namaItem) {
   return /^[A-Z]$/.test(hurufPertama) ? hurufPertama : "#";
 }
 
+function perbaruiIndikatorPencarian(teksCari, jumlahDitemukan) {
+  const kartu = document.getElementById("kartu-tabel-utama");
+  const bubble = document.getElementById("search-bubble-popup");
+  const sedangCari = String(teksCari || "").trim().length > 0;
+
+  if (kartu) {
+    kartu.classList.toggle("sedang-cari", sedangCari);
+  }
+
+  if (bubble) {
+    if (sedangCari) {
+      const kataBersih = String(teksCari || "").trim();
+      bubble.textContent = `"${kataBersih}" · ${jumlahDitemukan} data`;
+      bubble.classList.add("aktif");
+    } else {
+      bubble.textContent = "";
+      bubble.classList.remove("aktif");
+    }
+  }
+}
+
 function renderIsiTabel() {
-  const kataKunci = document.getElementById("cari").value.toLowerCase().trim();
+  const teksCariAsli = document.getElementById("cari").value;
+  const kataKunci = teksCariAsli.toLowerCase().trim();
   const hurufPilihan = (document.getElementById("filter-huruf").value || "").toLowerCase();
   const isMobile = window.innerWidth <= 640;
-  const isPupuk = kategoriAktif === "Pupuk";
-  const totalKolom = isPupuk
-    ? (isMobile ? 3 : 4)
-    : (2 + daftarToko.length + (isMobile ? 0 : 1));
+  const kat = normalisasiKategori(kategoriAktif);
+  const isPupuk = kat === "Pupuk";
+  const isLainnya = kat === "Lainnya";
+
+  const totalKolom = isLainnya
+    ? (isMobile ? 2 : 3)
+    : isPupuk
+      ? (isMobile ? 3 : 4)
+      : (2 + daftarToko.length + (isMobile ? 0 : 1));
 
   let hasil = semuaBarangCache.filter(item => {
     const namaItem = (item.nama || "").trim();
-    const cocokKategori = item.kategori === kategoriAktif;
+    const cocokKategori = normalisasiKategori(item.kategori) === kat;
     const cocokHuruf = !hurufPilihan || namaItem.toLowerCase().startsWith(hurufPilihan);
     const cocokCari = namaItem.toLowerCase().includes(kataKunci);
     return cocokKategori && cocokHuruf && cocokCari;
@@ -1226,6 +1336,8 @@ function renderIsiTabel() {
     return ukA < ukB ? -1 : 1;
   });
 
+  perbaruiIndikatorPencarian(teksCariAsli, hasil.length);
+
   const tbody = document.getElementById("tabel-barang");
   tbody.innerHTML = "";
 
@@ -1234,7 +1346,7 @@ function renderIsiTabel() {
     tbody.innerHTML = `
       <tr>
         <td colspan="${totalKolom}" style="text-align: center; color: #64748b; padding: 18px;">
-          Belum ada data di tab "${escapeHtml(kategoriAktif)}"${infoHuruf}.
+          Belum ada data di tab "${escapeHtml(kat)}"${infoHuruf}.
         </td>
       </tr>
     `;
@@ -1259,13 +1371,17 @@ function renderIsiTabel() {
     const hargaToko = item.hargaToko || {};
     const ukuranTampil = susunUkuranGabungan(item.ukuran, item.kategori, item.satuanUkuran);
     let tdTokoHtml = "";
-    if (!isPupuk) {
+    if (!isPupuk && !isLainnya) {
       daftarToko.forEach(t => {
         tdTokoHtml += `<td class="col-toko">${formatAngkaToko(hargaToko[t.id] ?? hargaToko[String(t.id)])}</td>`;
       });
     }
 
-    const tdHargaJualHtml = isPupuk
+    const tdUkuranHtml = !isLainnya
+      ? `<td class="col-ukuran">${escapeHtml(ukuranTampil)}</td>`
+      : "";
+
+    const tdHargaJualHtml = (isPupuk || isLainnya)
       ? `<td class="col-harga"><strong>${formatAngkaToko(item.hargaJual)}</strong></td>`
       : "";
 
@@ -1278,7 +1394,7 @@ function renderIsiTabel() {
     tbody.innerHTML += `
       <tr class="baris-klik" onclick="bukaDetail('${escapeHtml(item.id)}')">
         <td class="col-nama"><strong>${escapeHtml(item.nama)}</strong></td>
-        <td class="col-ukuran">${escapeHtml(ukuranTampil)}</td>
+        ${tdUkuranHtml}
         ${tdHargaJualHtml}
         ${tdTokoHtml}
         ${tdAksiHtml}
@@ -1342,11 +1458,12 @@ async function bukaDetail(id) {
   if (!item) return;
 
   idDetailAktif = item.id;
-  const katItem = item.kategori === "Pupuk" ? "Pupuk" : "Obat";
+  const katItem = normalisasiKategori(item.kategori);
   const isPupuk = katItem === "Pupuk";
+  const isLainnya = katItem === "Lainnya";
   const labelNama = ambilLabelNamaKategori(katItem);
   const ukuranTampil = susunUkuranGabungan(item.ukuran, katItem, item.satuanUkuran);
-  const judulHeaderDetail = ukuranTampil && ukuranTampil !== "-"
+  const judulHeaderDetail = (!isLainnya && ukuranTampil && ukuranTampil !== "-")
     ? `${item.nama} (${ukuranTampil})`
     : item.nama;
 
@@ -1356,10 +1473,23 @@ async function bukaDetail(id) {
 
   const detailJudulInfo = document.getElementById("detail-judul-info");
   if (detailJudulInfo) {
-    detailJudulInfo.textContent = isPupuk ? "Informasi Pupuk & Harga Jual" : "Informasi Obat";
+    detailJudulInfo.textContent = isPupuk
+      ? "Informasi Pupuk & Harga Jual"
+      : isLainnya
+        ? "Informasi Barang & Harga Jual"
+        : "Informasi Obat";
   }
 
-  const hargaJualBoxHtml = isPupuk
+  const ukuranBoxHtml = !isLainnya
+    ? `
+      <div class="detail-box">
+        <div class="detail-label">Ukuran</div>
+        <div class="detail-val">${escapeHtml(ukuranTampil)}</div>
+      </div>
+    `
+    : "";
+
+  const hargaJualBoxHtml = (isPupuk || isLainnya)
     ? `
       <div class="detail-box">
         <div class="detail-label">Harga Jual</div>
@@ -1373,10 +1503,7 @@ async function bukaDetail(id) {
       <div class="detail-label">${escapeHtml(labelNama)}</div>
       <div class="detail-val">${escapeHtml(item.nama)}</div>
     </div>
-    <div class="detail-box">
-      <div class="detail-label">Ukuran</div>
-      <div class="detail-val">${escapeHtml(ukuranTampil)}</div>
-    </div>
+    ${ukuranBoxHtml}
     ${hargaJualBoxHtml}
     <div class="detail-box">
       <div class="detail-label">Kategori</div>
@@ -1384,18 +1511,24 @@ async function bukaDetail(id) {
     </div>
   `;
 
-  const hargaToko = item.hargaToko || {};
-  let tokoBoxesHtml = "";
-  daftarToko.forEach(t => {
-    const nilaiToko = hargaToko[t.id] ?? hargaToko[String(t.id)] ?? 0;
-    tokoBoxesHtml += `
-      <div class="detail-box">
-        <div class="detail-label">${escapeHtml(t.nama)}</div>
-        <div class="detail-val">${formatRupiah(nilaiToko)}</div>
-      </div>
-    `;
-  });
-  document.getElementById("detail-harga-toko").innerHTML = tokoBoxesHtml;
+  const sectionToko = document.getElementById("detail-section-toko");
+  if (isLainnya) {
+    if (sectionToko) sectionToko.style.display = "none";
+  } else {
+    if (sectionToko) sectionToko.style.display = "block";
+    const hargaToko = item.hargaToko || {};
+    let tokoBoxesHtml = "";
+    daftarToko.forEach(t => {
+      const nilaiToko = hargaToko[t.id] ?? hargaToko[String(t.id)] ?? 0;
+      tokoBoxesHtml += `
+        <div class="detail-box">
+          <div class="detail-label">${escapeHtml(t.nama)}</div>
+          <div class="detail-val">${formatRupiah(nilaiToko)}</div>
+        </div>
+      `;
+    });
+    document.getElementById("detail-harga-toko").innerHTML = tokoBoxesHtml;
+  }
 
   renderLogWaktuDetail(item);
 
@@ -1426,9 +1559,13 @@ function editDariDetail() {
 async function hapusBarang(id) {
   const targetItem = semuaBarangCache.find(b => String(b.id) === String(id));
   const namaItem = (targetItem && targetItem.nama) ? targetItem.nama : "Data";
+  const isLainnya = targetItem && normalisasiKategori(targetItem.kategori) === "Lainnya";
   const ukuranItem = targetItem
     ? susunUkuranGabungan(targetItem.ukuran, targetItem.kategori, targetItem.satuanUkuran)
     : "-";
+  const labelHapus = (!isLainnya && ukuranItem && ukuranItem !== "-")
+    ? `${namaItem} dengan ukuran ${ukuranItem}`
+    : namaItem;
 
   const yakin = await tampilkanKonfirmasi("Hapus data ini secara permanen?", {
     judul: "Hapus Data",
@@ -1448,7 +1585,7 @@ async function hapusBarang(id) {
     waktuSyncTerakhir = new Date().toISOString();
     perbaruiStatusSync("Tersinkron");
 
-    await tampilkanAlert(`${namaItem} dengan ukuran ${ukuranItem} sudah berhasil dihapus.`, {
+    await tampilkanAlert(`${labelHapus} sudah berhasil dihapus.`, {
       judul: "Berhasil Dihapus",
       teksOk: "Selesai",
       countdownDetik: 5,
